@@ -130,6 +130,171 @@ async function cloudAction(action){if(cloudBusy)return;cloudBusy=true;try{let em
 const cloudHome=home;home=function(){cloudHome();let d=document.createElement('div');d.className='panel';let b=document.createElement('button');b.textContent=cloudT('☁️ Akaun ibu bapa (Beta)','☁️ Parent account (Beta)');b.onclick=()=>cloudPage();d.append(b);app.prepend(d)};
 async function cloudCallback(){let h=new URLSearchParams(location.hash.slice(1));if(!h.has('access_token')&&!h.has('error'))return;history.replaceState(null,'',location.pathname+location.search);if(h.has('error')){cloudPage();cloudNotice(h.get('error_description')||'Authentication failed');return}if(h.get('type')==='recovery'){cloudSession={access_token:h.get('access_token')};cloudPage(true)}else{cloudPage();cloudNotice(cloudT('Sila log masuk selepas pengesahan e-mel.','Please sign in after email confirmation.'))}}
 
+// V9.0D - Parent Pairing Code Generator
+
+async function cloudPairingChildren() {
+    if (!cloudSession?.user?.id || cloudBusy) return;
+
+    cloudBusy = true;
+
+    const panel = document.getElementById('cloudPairingPanel');
+    if (!panel) {
+        cloudBusy = false;
+        return;
+    }
+
+    const session = cloudSession;
+
+    panel.textContent = cloudT(
+        'Memuatkan profil anak...',
+        'Loading child profiles...'
+    );
+
+    try {
+        const family = await cloudEnsureFamily();
+
+        const children = await cloudRequest(
+            '/rest/v1/children?select=id,nickname,age&family_id=eq.' +
+            encodeURIComponent(family.id),
+            'GET',
+            undefined,
+            true
+        );
+
+        if (!panel.isConnected || cloudSession !== session) return;
+
+        panel.replaceChildren();
+
+        if (!children.length) {
+            panel.textContent = cloudT(
+                'Tiada profil anak dalam cloud.',
+                'No child profiles in cloud.'
+            );
+            return;
+        }
+
+        for (const child of children) {
+            const row = document.createElement('div');
+            row.className = 'panel';
+
+            const name = document.createElement('p');
+            name.textContent = '🦌 ' + child.nickname +
+                ' · ' + child.age +
+                cloudT(' tahun', ' years');
+
+            const button = document.createElement('button');
+            button.textContent = cloudT(
+                '🔑 Jana kod pairing',
+                '🔑 Generate pairing code'
+            );
+
+            const result = document.createElement('p');
+            result.setAttribute('role', 'status');
+
+            button.onclick = async () => {
+                if (cloudBusy || cloudSession !== session) return;
+
+                cloudBusy = true;
+                button.disabled = true;
+                result.textContent = '';
+
+                try {
+                    const code = await cloudRequest(
+                        '/rest/v1/rpc/create_pairing_code',
+                        'POST',
+                        { p_child_id: child.id },
+                        true
+                    );
+
+                    if (!row.isConnected || cloudSession !== session) return;
+
+                    if (typeof code !== 'string' ||
+                        !/^[0-9A-F]{12}$/.test(code)) {
+                        throw new Error('Invalid pairing response');
+                    }
+
+                    result.textContent = code.match(/.{4}/g).join('-') +
+                        ' — ' + cloudT(
+                            'Sah selama 5 minit',
+                            'Valid for 5 minutes'
+                        );
+
+                    setTimeout(() => {
+                        result.textContent = '';
+                    }, 300000);
+
+                } catch (e) {
+                    result.textContent = cloudT(
+                        'Tidak dapat menjana kod. Cuba lagi selepas 30 saat.',
+                        'Unable to generate code. Try again after 30 seconds.'
+                    );
+                } finally {
+                    cloudBusy = false;
+                    button.disabled = false;
+                }
+            };
+
+            row.append(name, button, result);
+            panel.append(row);
+        }
+
+    } catch (e) {
+        panel.textContent = cloudT(
+            'Tidak dapat memuatkan profil anak.',
+            'Unable to load child profiles.'
+        );
+    } finally {
+        cloudBusy = false;
+    }
+}
+
+ 
+// V9.0D - Parent Pairing Interface
+
+const originalCloudPage90D = cloudPage;
+
+cloudPage = function(recovery = false) {
+    originalCloudPage90D(recovery);
+
+    if (recovery || !cloudSession?.user?.id) return;
+
+    const section = document.createElement('div');
+    section.className = 'panel';
+
+    const heading = document.createElement('h2');
+    heading.textContent = cloudT(
+        '🔗 Pautkan peranti anak',
+        '🔗 Link child device'
+    );
+
+    const description = document.createElement('p');
+    description.textContent = cloudT(
+        'Pilih profil anak untuk menjana kod pautan peranti.',
+        'Select a child profile to generate a pairing code.'
+    );
+
+    const button = document.createElement('button');
+    button.textContent = cloudT(
+        '👥 Paparkan profil anak',
+        '👥 Show child profiles'
+    );
+
+    const panel = document.createElement('div');
+    panel.id = 'cloudPairingPanel';
+
+    button.onclick = cloudPairingChildren;
+
+    section.append(
+        heading,
+        description,
+        button,
+        panel
+    );
+
+    app.append(section);
+};
+
+
 
 // V9.0C staged pairing UI (redemption remains disabled on server).
 let pairingWidget=null,pairingToken='',pairingBusy=false;
